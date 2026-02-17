@@ -1,0 +1,146 @@
+# ============================================================
+# VIX SIGNAL + BETA-ADJUSTED PRICE PROJECTION
+# Apply to any stock chart — Daily aggregation
+#
+# VISUALS:
+#   Green Arrow UP   = Short Vol signal  (stock expected UP)
+#   Red Arrow DOWN   = Long Vol signal   (stock expected DOWN)
+#   Green Dash Line  = Upside 1-day target (bullish signal)
+#   Red Dash Line    = Downside 1-day target (bearish signal)
+#   Gray Dash Line   = Neutral / no signal
+#   Cloud shading    = Zone between current price and target
+# ============================================================
+
+declare upper;
+
+# ============================================================
+# INPUTS
+# ============================================================
+input Beta_Window    = 60;    # Rolling beta lookback (days)
+input VIX_Pct_Window = 252;   # VIX percentile lookback (days)
+input ManualBeta     = 0.0;   # Override auto beta (0 = auto)
+
+# ============================================================
+# DATA
+# ============================================================
+def stk = close;
+def vix = close("VIX");
+def spx = close("SPX");
+
+def stk_ret = Log(stk / stk[1]);
+def spx_ret = Log(spx / spx[1]);
+
+# ============================================================
+# ROLLING BETA
+# beta = Corr(stk, spx) * (sd_stk / sd_spx)
+# ============================================================
+def mu_stk  = Average(stk_ret, Beta_Window);
+def mu_spx  = Average(spx_ret, Beta_Window);
+def sd_stk  = Sqrt(Average(Power(stk_ret - mu_stk, 2), Beta_Window));
+def sd_spx  = Sqrt(Average(Power(spx_ret - mu_spx, 2), Beta_Window));
+def corr_bs = Correlation(stk_ret, spx_ret, Beta_Window);
+def beta    = if ManualBeta != 0 then ManualBeta
+              else if sd_spx > 0 then corr_bs * sd_stk / sd_spx
+              else 1.0;
+
+# ============================================================
+# VIX PERCENTILE RANK (252-day rolling)
+# ============================================================
+def vix_pct_raw = fold i = 0 to VIX_Pct_Window with cnt do
+    cnt + if GetValue(vix, i) <= vix then 1 else 0;
+def vix_pct = vix_pct_raw / VIX_Pct_Window * 100;
+
+# ============================================================
+# VIX 5-DAY RATE OF CHANGE
+# ============================================================
+def vix_roc5 = if vix[5] > 0 then (vix - vix[5]) / vix[5] * 100 else 0;
+
+# ============================================================
+# SIGNALS
+#   Short Vol = VIX elevated + rolling over -> stock UP
+#   Long Vol  = VIX low + rising            -> stock DOWN
+# ============================================================
+def short_vol = vix_pct >= 75 and vix_roc5 < -3;
+def long_vol  = vix_pct <= 30 and vix_roc5 >  3;
+
+# ============================================================
+# BETA-ADJUSTED DAILY MOVE + TARGETS
+# implied_daily_move = (VIX / sqrt(252)) * beta
+# ============================================================
+def move_pct  = (vix / Sqrt(252)) * beta / 100;
+def target_up = stk * (1 + move_pct);
+def target_dn = stk * (1 - move_pct);
+
+# Only draw on the last bar so it extends as a horizontal line
+def is_last = IsNaN(close[-1]);
+
+# ============================================================
+# SIGNAL ARROWS
+# ============================================================
+plot ArrowUp = if short_vol then Low * 0.985 else Double.NaN;
+ArrowUp.SetPaintingStrategy(PaintingStrategy.ARROW_UP);
+ArrowUp.SetDefaultColor(Color.GREEN);
+ArrowUp.SetLineWeight(5);
+
+plot ArrowDown = if long_vol then High * 1.015 else Double.NaN;
+ArrowDown.SetPaintingStrategy(PaintingStrategy.ARROW_DOWN);
+ArrowDown.SetDefaultColor(Color.RED);
+ArrowDown.SetLineWeight(5);
+
+# ============================================================
+# PROJECTION LINES (horizontal, extend right from last bar)
+# Separate plots per direction so SetDefaultColor stays static
+# ============================================================
+plot TargetUp = if is_last and short_vol then target_up else Double.NaN;
+TargetUp.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+TargetUp.SetDefaultColor(Color.GREEN);
+TargetUp.SetLineWeight(3);
+TargetUp.SetStyle(Curve.LONG_DASH);
+
+plot TargetDn = if is_last and long_vol then target_dn else Double.NaN;
+TargetDn.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+TargetDn.SetDefaultColor(Color.RED);
+TargetDn.SetLineWeight(3);
+TargetDn.SetStyle(Curve.LONG_DASH);
+
+plot TargetFlat = if is_last and !short_vol and !long_vol then stk else Double.NaN;
+TargetFlat.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+TargetFlat.SetDefaultColor(Color.DARK_GRAY);
+TargetFlat.SetLineWeight(1);
+TargetFlat.SetStyle(Curve.LONG_DASH);
+
+# ============================================================
+# CLOUD — fills zone between price and target on last bar
+# ============================================================
+plot CloudHi = if is_last and short_vol then target_up
+               else if is_last and long_vol then stk
+               else Double.NaN;
+
+plot CloudLo = if is_last and short_vol then stk
+               else if is_last and long_vol then target_dn
+               else Double.NaN;
+
+CloudHi.SetDefaultColor(Color.DARK_GREEN);
+CloudLo.SetDefaultColor(Color.DARK_RED);
+
+AddCloud(CloudHi, CloudLo, Color.DARK_GREEN, Color.DARK_RED);
+
+# ============================================================
+# LABELS
+# ============================================================
+AddLabel(yes,
+    "VIX " + Round(vix, 1) +
+    "  |  " + Round(vix_pct, 0) + "th Pct" +
+    "  |  Beta " + Round(beta, 2) +
+    "  |  Implied Daily Move +/-" + Round(move_pct * 100, 2) + "%",
+    Color.WHITE);
+
+AddLabel(yes,
+    if short_vol
+    then "SHORT VOL  ->  Target: " + Round(target_up, 2) + "  (+" + Round(move_pct * 100, 2) + "%)"
+    else if long_vol
+    then "LONG VOL   ->  Target: " + Round(target_dn, 2) + "  (-" + Round(move_pct * 100, 2) + "%)"
+    else "NO SIGNAL  —  VIX not at extreme",
+    if short_vol then Color.GREEN
+    else if long_vol then Color.RED
+    else Color.GRAY);
