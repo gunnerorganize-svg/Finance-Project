@@ -118,3 +118,19 @@ def test_vega_pnl_attribution():
     out = realized_vega_pnl(h)
     assert out["vega_pnl"].iloc[-1] == pytest.approx(0.5 * 2 * 100)
     assert out["total_pnl"].iloc[-1] == pytest.approx(100)
+
+
+def test_vol_edge_surface_zero_when_iv_equals_rv():
+    import pandas as pd
+    from quant.vol_analytics import bs_price, vol_edge_surface
+    dates = pd.bdate_range("2026-01-01", periods=30)
+    rows = []
+    for d in dates:
+        for k in range(90, 111, 5):
+            c = k >= 100
+            rows.append(dict(date=d, strike=float(k), spot=100.0, T=0.1, iv=0.2,
+                             vega=0.1, close=bs_price(100, k, 0.1, 0.2, call=c)))
+    rv = pd.Series(0.2, index=dates)
+    iv, edge, pct = vol_edge_surface(pd.DataFrame(rows), rv, np.array([-0.5, 0.0, 0.5]), 0.1)
+    assert np.allclose(edge.to_numpy(), 0, atol=1e-9)
+    assert np.allclose(iv.to_numpy(), 0.2)

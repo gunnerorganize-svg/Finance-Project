@@ -11,6 +11,7 @@ pip install -r requirements.txt
 python -m pytest -q tests          # 10 model-correctness tests
 python scripts/run_dashboard.py    # writes reports/1-4 *.png and reports/summary.md
 python scripts/vol_dashboard.py     # writes reports/5_full_vol.png and reports/vol_summary.md
+python scripts/vol_edge_surface.py  # writes reports/6_vol_edge_surface.png
 ```
 
 ## Modules
@@ -56,3 +57,15 @@ To refresh or switch ticker, pull from Robinhood: daily OHLC (`get_equity_histor
 the chain snapshot with IV/vega (`get_option_instruments` + `get_option_quotes`), and daily
 option closes for the strikes (`get_option_historicals`), save them in the same formats under
 `data/`, and set `TICKER`/`EXPIRY` at the top of `scripts/vol_dashboard.py`.
+
+## Vol Edge Surface (`reports/6_vol_edge_surface.png`)
+
+One surface that answers both "where is vol historically" and "how sensitive is it":
+
+- **Axes:** date x strike, with strikes measured in standard-deviation moves over the next
+  18 trading days (|z| <= 1 is the 68% band), so the grid stays comparable as price moves.
+- **Height:** vega x (IV - RV20) in $ per contract, i.e. what each strike would gain or lose if
+  its implied vol snapped to realized. The sign says rich or cheap; the size is the sensitivity.
+- **Color:** IV percentile at that strike against its own past (no look-ahead).
+- **Floor:** green where IV > RV, red where IV < RV. Side panels show today's slice and the
+  68% band through time.

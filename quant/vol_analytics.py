@@ -165,3 +165,38 @@ def find_peaks(series, prominence_frac=0.15, min_gap=10):
     rng = s.max() - s.min()
     idx, _ = _fp(s.to_numpy(), prominence=prominence_frac * rng, distance=min_gap)
     return s.iloc[idx]
+
+
+# ----------------------------------------------------------------- vol edge surface
+def vol_edge_surface(hist, rv, z_grid, T_ref, r=DEFAULT_R, q=DEFAULT_Q, min_obs=20):
+    """'Vol Edge Surface': one grid that shows where vol sits and what it is worth.
+
+    Axes: date x z, where z = ln(K/S) / (ATM IV * sqrt(T_ref)) is the strike measured
+    in standard-deviation moves over a fixed horizon T_ref (|z| <= 1 is the 68% band).
+
+    Returns three date-by-z frames:
+      iv      implied vol interpolated to each z
+      edge    vega(T_ref) * (IV - RV) * 100: dollars per contract the option's price
+              would change if its IV snapped to realized vol (sign = rich/cheap,
+              size = how much that strike is exposed)
+      pct     expanding-window percentile of iv at that z (only past data, no look-ahead)
+    """
+    rv = rv.copy()
+    rv.index = pd.to_datetime(rv.index)
+    rows_iv, rows_edge = {}, {}
+    for d, g in hist.dropna(subset=["iv"]).groupby("date"):
+        S = g["spot"].iloc[0]
+        atm = g.iloc[(g["strike"] - S).abs().argmin()]
+        if abs(atm["strike"] - S) > 5 or d not in rv.index or not np.isfinite(rv.loc[d]):
+            continue
+        g = g.sort_values("strike")
+        z = np.log(g["strike"] / S) / (atm["iv"] * np.sqrt(T_ref))
+        iv = np.interp(z_grid, z, g["iv"], left=np.nan, right=np.nan)
+        K = S * np.exp(np.asarray(z_grid) * atm["iv"] * np.sqrt(T_ref))
+        vega = bs_vega(S, K, T_ref, iv, r, q) * 100  # $ per vol pt per contract
+        rows_iv[d] = iv
+        rows_edge[d] = vega * (iv - rv.loc[d]) * 100
+    iv = pd.DataFrame(rows_iv, index=z_grid).T.sort_index()
+    edge = pd.DataFrame(rows_edge, index=z_grid).T.sort_index()
+    pct = iv.expanding(min_periods=min_obs).apply(lambda s: (s[:-1] <= s[-1]).mean() if len(s) > 1 else np.nan, raw=True)
+    return iv, edge, pct
