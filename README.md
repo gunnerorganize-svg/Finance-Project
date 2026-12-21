@@ -4,6 +4,10 @@
 - `quant/`: Python quant toolkit. Each model from the "quant terminal" screenshots is
   implemented for real, unit-tested, and scored out of sample on QQQ.
 
+Related: [Implied-Vol-and-Vega-Sensitivity](https://github.com/gunnerorganize-svg/Implied-Vol-and-Vega-Sensitivity)
+is the standalone version of the vol visuals and the cheap-vol backtests below, packaged as
+`ivvega` with its own tests and the call-vs-straddle study.
+
 ## Quick start
 
 ```bash
