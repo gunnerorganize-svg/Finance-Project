@@ -16,11 +16,12 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from quant.data import load_vix
 from quant.vol_backtest import (block_bootstrap_mean, build_trades, managed_straddle,
                                 outcome_buckets, signal_table)
 
 s = pd.read_csv(ROOT / "data/spy_daily.csv", parse_dates=["date"]).set_index("date")
-v = pd.read_csv(ROOT / "data/vix_daily.csv", parse_dates=["date"]).set_index("date")
+v = load_vix(ROOT / "data/vix_daily.csv")  # bad one-day prints fixed, see quant/data.py
 df = s.join(v["vix"], how="inner")
 iv = (df["vix"] / 100).to_numpy()
 c, h, l = (df[k].to_numpy() for k in ("close", "high", "low"))
