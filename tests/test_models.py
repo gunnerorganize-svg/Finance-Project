@@ -95,3 +95,26 @@ def test_band_backtest_calibrated_on_model_data():
     m = res[res.model == "GARCH+reflection"]
     assert np.all(np.abs(m.high_coverage - m.nominal) < 0.05)
     assert np.all(np.abs(m.low_coverage - m.nominal) < 0.05)
+
+
+def test_implied_vol_roundtrip_and_vega():
+    from quant.vol_analytics import bs_price, bs_vega, implied_vol, one_sigma_band
+    S, K, T, sig = 680.0, 700.0, 18 / 252, 0.21
+    for call in (True, False):
+        p = bs_price(S, K, T, sig, 0.037, 0.0055, call)
+        assert implied_vol(p, S, K, T, 0.037, 0.0055, call) == pytest.approx(sig, abs=1e-6)
+    bump = bs_price(S, K, T, sig + 0.01) - bs_price(S, K, T, sig)
+    assert bs_vega(S, K, T, sig) == pytest.approx(bump, rel=0.02)
+    lo, hi = one_sigma_band(S, sig, T)
+    z = np.log(hi / S) / (sig * np.sqrt(T))
+    assert norm.cdf(z) - norm.cdf(-z) == pytest.approx(0.6827, abs=1e-3)
+
+
+def test_vega_pnl_attribution():
+    import pandas as pd
+    from quant.vol_analytics import realized_vega_pnl
+    h = pd.DataFrame({"date": [1, 2], "strike": [100.0, 100.0], "iv": [0.20, 0.22],
+                      "vega": [0.5, 0.5], "close": [5.0, 6.0]})
+    out = realized_vega_pnl(h)
+    assert out["vega_pnl"].iloc[-1] == pytest.approx(0.5 * 2 * 100)
+    assert out["total_pnl"].iloc[-1] == pytest.approx(100)
