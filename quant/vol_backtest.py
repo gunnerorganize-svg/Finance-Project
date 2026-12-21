@@ -129,3 +129,26 @@ def outcome_buckets(x, tp=None):
         if p > 0:
             out[f"{a:+.0%} to {b:+.0%}"] = p
     return pd.Series(out)
+
+
+def managed_call(close, high, low, iv, i, tenor=21, hold=21, tp=1.0, delta=0.5, side_cost=0.01,
+                 iv_shift=0.0, r=0.0):
+    """Long call at the given entry delta, bought at close i, take-profit at +tp of premium
+    checked against each day's intraday high (priced at that day's IV), else marked at the
+    close on the time stop (or expiry). Returns P&L as a fraction of premium after costs."""
+    S0 = close[i]
+    sig0 = iv[i] + iv_shift
+    T0 = tenor / 252
+    K = S0 * np.exp(-norm.ppf(delta) * sig0 * np.sqrt(T0) + (r + 0.5 * sig0**2) * T0)
+    paid = bs_price(S0, K, T0, sig0, r, 0, True) * (1 + side_cost)
+    target = paid * (1 + tp)
+    for j in range(1, hold + 1):
+        T = (tenor - j) / 252
+        if T <= 0:
+            return (max(close[i + j] - K, 0) * (1 - side_cost) - paid) / paid
+        sig = iv[i + j] + iv_shift
+        if np.isfinite(tp) and bs_price(high[i + j], K, T, sig, r, 0, True) >= target:
+            return tp
+        if j == hold:
+            return (bs_price(close[i + j], K, T, sig, r, 0, True) * (1 - side_cost) - paid) / paid
+    return np.nan
