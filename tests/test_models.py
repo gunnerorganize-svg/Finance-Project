@@ -134,3 +134,21 @@ def test_vol_edge_surface_zero_when_iv_equals_rv():
     iv, edge, pct = vol_edge_surface(pd.DataFrame(rows), rv, np.array([-0.5, 0.0, 0.5]), 0.1)
     assert np.allclose(edge.to_numpy(), 0, atol=1e-9)
     assert np.allclose(iv.to_numpy(), 0.2)
+
+
+def test_hedged_straddle_flat_path_loses_premium_less_intrinsic():
+    from quant.vol_backtest import hedged_straddle_pnl, managed_straddle
+    path = np.full(22, 100.0)
+    pnl, prem, vega = hedged_straddle_pnl(path, 0.2, cost_frac=0, hedge_cost_bps=0)
+    assert pnl == pytest.approx(-prem)          # no movement: lose the whole premium
+    c = np.full(30, 100.0); iv = np.full(30, 0.2)
+    r, j = managed_straddle(c, c, c, iv, 0, tenor=21, hold=21, tp=1.0, side_cost=0)
+    assert r == pytest.approx(-1.0) and j == 21
+
+
+def test_hedged_straddle_earns_when_realized_exceeds_implied():
+    from quant.vol_backtest import hedged_straddle_pnl
+    rng = np.random.default_rng(0)
+    res = [hedged_straddle_pnl(100 * np.exp(np.cumsum(np.r_[0, rng.normal(0, 0.4 / np.sqrt(252), 21)])),
+                               0.2, cost_frac=0, hedge_cost_bps=0)[0] for _ in range(400)]
+    assert np.mean(res) > 0
